@@ -1,0 +1,1410 @@
+---
+title: "\\textbf{Evaluación Final: Análisis Exploratorio de Datos en Comercio de Ventas Minoristas}"
+subtitle: "Introducción al Software R - Maestría en Minería de Datos"
+author: "Toledo, Leandro David"
+date: "2026-06-14"
+lang: es
+
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+library(GGally)
+library(corrplot)
+library(knitr)
+library(gt)
+library(e1071)
+library(scales)
+library(reshape2)
+library(kableExtra)
+library(patchwork)
+
+
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  dev = "png",
+  dpi = 300)
+
+```
+
+
+\newpage
+
+# Introducción
+
+El presente informe corresponde a la evaluación final del curso **Introducción al Software R**, perteneciente a la Maestría en Minería de Datos.
+
+El objetivo principal del trabajo consiste en realizar un análisis exploratorio de datos utilizando el entorno estadístico R y la herramienta RMarkdown, aplicando técnicas de estadística descriptiva y visualización gráfica para la interpretación de variables cuantitativas y cualitativas.
+
+Para ello, se trabajó con el dataset *Retail Store Inventory Forecasting*, desarrollando un análisis exploratorio orientado a comprender el comportamiento de las ventas y su relación con variables operativas, comerciales y de demanda. En particular, se propone caracterizar las principales variables del conjunto de datos, estudiar las relaciones existentes entre ellas, identificar posibles patrones, asociaciones y valores atípicos, así como explorar factores que puedan influir en el desempeño comercial de los productos y en la planificación futura de inventarios.
+
+
+# Objetivos del Análisis
+
+El presente análisis exploratorio tiene como objetivo estudiar el comportamiento de las ventas registradas en el dataset *Retail Store Inventory Forecasting* y explorar las relaciones existentes entre las distintas variables que intervienen en la gestión comercial y de inventarios.
+
+En particular, se propone:
+
+- Describir las principales variables cuantitativas y cualitativas del conjunto de datos.
+- Analizar la distribución de las ventas y su relación con las distintas categorías de productos, regiones geográficas, condiciones climáticas, estacionalidad, descuentos y promociones.
+- Evaluar la asociación entre variables categóricas mediante técnicas estadísticas apropiadas.
+- Estudiar la relación entre variables cuantitativas utilizando análisis de correlación y representaciones gráficas.
+- Identificar posibles valores atípicos y evaluar su incidencia dentro del conjunto de datos.
+- Detectar patrones relevantes que contribuyan a comprender los factores asociados al comportamiento de las ventas y a la planificación de inventarios.
+- Incorporar análisis complementarios que permitan profundizar la interpretación de los resultados obtenidos.
+
+# Análisis Exploratorio de Datos
+
+
+```{r, echo=FALSE}
+df <- read.csv(
+  "retail_store_inventory.csv",
+  check.names = FALSE
+)
+```
+
+## Descripción del dataset
+
+### Dimensión del dataset
+
+```{r, echo=FALSE}
+tabla_dim <- data.frame(
+  Concepto = c(
+    "Cantidad de observaciones",
+    "Cantidad de variables"
+  ),
+  Valor = c(
+    nrow(df),
+    ncol(df)
+  )
+)
+
+knitr::kable(
+  tabla_dim,
+  caption = "Dimensión del dataset retail store inventory",
+  align = "c", font_size = 8
+)
+```
+
+
+### Estructura del dataset
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+tabla_estructura <- data.frame(
+  Variable = c(
+    "Date",
+    "Store ID",
+    "Product ID",
+    "Category",
+    "Region",
+    "Inventory",
+    "Units Sold",
+    "Units Ordered",
+    "Demand Forecast",
+    "Price",
+    "Discount",
+    "Weather",
+    "Holiday/Promotion",
+    "Competitor Price",
+    "Seasonality"
+  ),
+  
+  Clasificacion = c(
+    "Fecha",
+    "Cualitativa nominal",
+    "Cualitativa nominal",
+    "Cualitativa nominal",
+    "Cualitativa nominal",
+    "Cuantitativa discreta",
+    "Cuantitativa discreta",
+    "Cuantitativa discreta",
+    "Cuantitativa continua",
+    "Cuantitativa continua",
+    "Cualitativa ordinal",
+    "Cualitativa nominal",
+    "Cualitativa dicotómica",
+    "Cuantitativa continua",
+    "Cualitativa nominal"
+  ),
+  
+  Descripcion = c(
+    "Fecha de registro",
+    "Identificador de tienda",
+    "Identificador de producto",
+    "Categoría del producto",
+    "Región de venta",
+    "Nivel de inventario",
+    "Unidades vendidas",
+    "Unidades pedidas",
+    "Pronóstico de demanda",
+    "Precio del producto",
+    "Descuento aplicado",
+    "Condición climática",
+    "Indicador de promoción/feriado",
+    "Precio del competidor",
+    "Estacionalidad"
+  ),
+  
+  Tipo_R = as.character(sapply(df, function(x) class(x)[1])),
+  row.names = NULL
+)
+
+knitr::kable(
+  tabla_estructura,
+  caption = "Descripción y clasificación de las variables del dataset",
+  col.names = c("Variable", "Clasificación", "Descripción", "Tipo en R"),
+  align = c("l", "c", "c", "c"),
+  booktabs = TRUE,
+  row.names = FALSE, font_size = 8
+) %>%
+  kableExtra::kable_styling(
+    latex_options = c("scale_down", "hold_position"),
+    font_size = 8,
+    position = "center"
+  )
+```
+
+En adelante, las variables del dataset serán mencionadas en español según la descripción indicada en Cuadro 2, con el fin de mejorar la claridad y la lectura del informe. Los nombres originales en inglés se mantendrán únicamente para fines de programación y referencia al conjunto de datos. Asimismo, las variables *Store ID* y *Product ID* no serán consideradas en los análisis posteriores, dado que corresponden a identificadores de los registros.
+
+
+### Control de calidad de datos
+
+```{r, echo=FALSE}
+
+duplicados <- sum(duplicated(df))
+
+faltantes <- sapply(df, function(x) sum(is.na(x)))
+
+nulos_vacios <- sapply(df, function(x) {
+  sum(is.na(x) | x == "", na.rm = TRUE)
+})
+
+tabla_calidad <- data.frame(
+  Variable = c(
+    "Date",
+    "Store ID",
+    "Product ID",
+    "Category",
+    "Region",
+    "Inventory",
+    "Units Sold",
+    "Units Ordered",
+    "Demand Forecast",
+    "Price",
+    "Discount",
+    "Weather",
+    "Holiday/Promotion",
+    "Competitor Price",
+    "Seasonality"
+  ),
+  Valores_NA = as.numeric(faltantes),
+  Nulos_vacios = as.numeric(nulos_vacios),
+  row.names = NULL
+)
+
+knitr::kable(
+  tabla_calidad,
+  caption = "Control de valores faltantes y nulos por variable",
+  col.names = c(
+    "Variable",
+    "Valores NA",
+    "Nulos/Vacíos"
+  ),
+  row.names = FALSE,
+  align = c("l", "c", "c")
+)  %>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+```
+
+\newpage
+
+### Resumen del control de calidad de datos
+
+```{r, echo=FALSE}
+
+tabla_resumen <- data.frame(
+  Indicador = c(
+    "Filas duplicadas",
+    "Variables con valores NA",
+    "Variables con nulos o vacíos"
+  ),
+  Cantidad = c(
+    duplicados,
+    sum(faltantes > 0),
+    sum(nulos_vacios > 0)
+  )
+)
+
+knitr::kable(
+  tabla_resumen,
+  caption = "Resumen del control de calidad de los datos",
+  align = c("l", "c")
+)%>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+```
+El análisis de calidad de datos muestra que el dataset no presenta valores faltantes (NA) ni registros nulos o vacíos en ninguna de sus variables. Esto indica que la base de datos posee un alto nivel de completitud, por lo que no fue necesario realizar tratamientos de imputación, eliminación o corrección de registros antes del análisis exploratorio. En consecuencia, el dataset se encuentra en condiciones adecuadas para continuar con las etapas de análisis estadístico y modelado.
+
+### Resumen del conjunto de variables numéricas
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+numeric_vars <- c(
+  "Inventory Level",
+  "Units Sold",
+  "Units Ordered",
+  "Demand Forecast",
+  "Price",
+  "Competitor Pricing"
+)
+variable_names <- c(
+  "Nivel de inventario",
+  "Unidades vendidas",
+  "Unidades pedidas",
+  "Pronóstico de demanda",
+  "Precio",
+  "Precio del competidor"
+)
+
+tabla_summary <- data.frame(
+  Variable = variable_names,
+  Min = sapply(df[numeric_vars], min, na.rm = TRUE),
+  Q1 = sapply(df[numeric_vars], quantile, 0.25, na.rm = TRUE),
+  Mean = sapply(df[numeric_vars], mean, na.rm = TRUE),
+  Median = sapply(df[numeric_vars], median, na.rm = TRUE),
+  Q3 = sapply(df[numeric_vars], quantile, 0.75, na.rm = TRUE),
+  Max = sapply(df[numeric_vars], max, na.rm = TRUE),
+  SD = sapply(df[numeric_vars], sd, na.rm = TRUE),
+  row.names = NULL
+)
+
+knitr::kable(
+  tabla_summary,
+  caption = "Resumen Estadístico de Variables Numéricas",
+  col.names = c(
+    "Variable",
+    "Mín.",
+    "Q1",
+    "Media",
+    "Mediana",
+    "Q3",
+    "Máx.",
+    "Desvío"
+  ),
+  align = c("l","c","c","c","c","c","c","c"),
+  digits = 2,
+  booktabs = TRUE,
+  row.names = FALSE
+)%>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+```
+
+### Resumen del conjunto de variables cualitativas
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+tabla_cualitativas <- bind_rows(
+
+  data.frame(
+    Variable = "Categoría del producto",
+    Categoria = names(prop.table(table(df$Category))),
+    Porcentaje = round(
+      100 * as.numeric(prop.table(table(df$Category))),
+      2
+    )
+  ),
+
+  data.frame(
+    Variable = "Región",
+    Categoria = names(prop.table(table(df$Region))),
+    Porcentaje = round(
+      100 * as.numeric(prop.table(table(df$Region))),
+      2
+    )
+  ),
+
+  data.frame(
+    Variable = "Condición climática",
+    Categoria = names(prop.table(table(df$`Weather Condition`))),
+    Porcentaje = round(
+      100 * as.numeric(prop.table(table(df$`Weather Condition`))),
+      2
+    )
+  ),
+
+  data.frame(
+    Variable = "Estacionalidad",
+    Categoria = names(prop.table(table(df$Seasonality))),
+    Porcentaje = round(
+      100 * as.numeric(prop.table(table(df$Seasonality))),
+      2
+    )
+  ),
+
+  data.frame(
+    Variable = "Descuento",
+    Categoria = names(prop.table(table(df$Discount))),
+    Porcentaje = round(
+      100 * as.numeric(prop.table(table(df$Discount))),
+      2
+    )
+  ),
+
+  data.frame(
+    Variable = "Feriado/Promoción",
+    Categoria = names(prop.table(table(df$`Holiday/Promotion`))),
+    Porcentaje = round(
+      100 * as.numeric(prop.table(table(df$`Holiday/Promotion`))),
+      2
+    )
+  )
+
+)
+
+tabla_cualitativas$Categoria <- recode(
+  tabla_cualitativas$Categoria,
+
+  "Electronics" = "Electrónica",
+  "Groceries" = "Alimentos",
+  "Clothing" = "Indumentaria",
+  "Furniture" = "Muebles",
+  "Toys" = "Juguetes",
+
+  "East" = "Este",
+  "West" = "Oeste",
+  "North" = "Norte",
+  "South" = "Sur",
+
+  "Sunny" = "Soleado",
+  "Cloudy" = "Nublado",
+  "Rainy" = "Lluvioso",
+  "Snowy" = "Nevado",
+
+  "Spring" = "Primavera",
+  "Summer" = "Verano",
+  "Autumn" = "Otoño",
+  "Winter" = "Invierno"
+)
+
+knitr::kable(
+  tabla_cualitativas,
+  caption = "Distribución porcentual de las variables cualitativas",
+  col.names = c(
+    "Variable",
+    "Categoría",
+    "Porcentaje (%)"
+  ),
+  align = c("l","l","c"),
+  booktabs = TRUE,
+  row.names = FALSE
+)%>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+
+```
+
+
+## Análisis de las ventas según variables categóricas
+
+Con el objetivo de analizar cómo varían las ventas según distintas características del negocio, se estudió la distribución de las ventas (*Unidades Vendidas*) en función de las variables categóricas del dataset mediante diagramas de caja.
+
+### Ventas según categoría de producto
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=6, fig.height=2.4,out.width="85%"}
+ggplot(df,aes(x=Category,y=`Units Sold`))+
+  geom_boxplot(fill="lightblue",color="black",linewidth = 0.6,
+  staplewidth = 0.6)+
+  stat_summary(
+    fun=mean,
+    geom="point",
+    shape=18,
+    size=4,
+    color="red"
+  )+
+  labs(
+    title="Unidades Vendidas por Categoría de Producto",
+    x="Categoría de Producto",
+    y="Unidades Vendidas"
+  )+scale_x_discrete(
+  labels = c(
+    "Electronics" = "Electrónica",
+    "Groceries" = "Alimentos",
+    "Clothing" = "Indumentaria",
+    "Furniture" = "Muebles",
+    "Toys" = "Juguetes"
+  )
+)+
+  annotate(
+  "text",
+  x = 5,
+  y = 515,
+  label = "Media",
+  color = "red",
+  fontface = "bold",
+  size = 4
+)+
+  theme_minimal()+
+theme(
+  plot.title = element_text(hjust = 0.5, face = "bold", size = 8),
+  axis.title.x = element_text(size = 7),
+  axis.title.y = element_text(size = 7),
+  axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+  axis.text.y = element_text(size = 6)
+)
+```
+
+### Ventas por región
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.height=2.4,out.width="85%"}
+ggplot(df,aes(x=Region,y=`Units Sold`))+
+  geom_boxplot(fill="lightblue",color="black",linewidth = 0.6,
+  staplewidth = 0.6)+
+  stat_summary(
+    fun=mean,
+    geom="point",
+    shape=18,
+    size=4,
+    color="red"
+  )+
+  labs(
+    title="Unidades Vendidas por Región",
+    x="Región",
+    y="Unidades Vendidas"
+  )+scale_x_discrete(
+  labels = c(
+    "East" = "Este",
+    "North" = "Norte",
+    "South" = "Sur",
+    "West" = "Oeste"
+  )
+)+
+    annotate(
+  "text",
+  x = 4,
+  y = 515,
+  label = "Media",
+  color = "red",
+  fontface = "bold",
+  size = 4
+)+
+  theme_minimal()+
+theme(
+  plot.title = element_text(hjust = 0.5, face = "bold", size = 8),
+  axis.title.x = element_text(size = 7),
+  axis.title.y = element_text(size = 7),
+  axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+  axis.text.y = element_text(size = 6)
+)
+```
+
+
+### Ventas según condición climática
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=6, fig.height=2.4,out.width="85%"}
+ggplot(df,aes(x=`Weather Condition`,y=`Units Sold`))+
+  geom_boxplot(fill="lightblue",color="black",linewidth = 0.6,
+  staplewidth = 0.6)+
+  stat_summary(
+    fun=mean,
+    geom="point",
+    shape=18,
+    size=4,
+    color="red"
+  )+
+  labs(
+    title="Unidades Vendidas según Condiciones Climáticas",
+    x="Condición Climática",
+    y="Unidades Vendidas"
+  )+scale_x_discrete(
+  labels = c(
+    "Cloudy" = "Nublado",
+    "Rainy" = "Lluvioso",
+    "Snowy" = "Nevado",
+    "Sunny" = "Soleado"
+  )
+)+  annotate(
+  "text",
+  x = 4,
+  y = 515,
+  label = "Media",
+  color = "red",
+  fontface = "bold",
+  size = 4
+)+
+  theme_minimal()+
+theme(
+  plot.title = element_text(hjust = 0.5, face = "bold", size = 8),
+  axis.title.x = element_text(size = 7),
+  axis.title.y = element_text(size = 7),
+  axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+  axis.text.y = element_text(size = 6)
+)
+```
+
+
+### Ventas según estacionalidad
+
+```{r, echo=FALSE , warning=FALSE, message=FALSE, fig.width=6, fig.height=2.4,out.width="85%"}
+ggplot(df,aes(x=Seasonality,y=`Units Sold`))+
+  geom_boxplot(fill="lightblue",color="black",linewidth = 0.6,
+  staplewidth = 0.6)+
+  stat_summary(
+    fun=mean,
+    geom="point",
+    shape=18,
+    size=4,
+    color="red"
+  )+
+  labs(
+    title="Unidades Vendidas según Estacionalidad",
+    x="Estacionalidad",
+    y="Unidades Vendidas"
+  )+scale_x_discrete(
+  labels = c(
+    "Spring" = "Primavera",
+    "Summer" = "Verano",
+    "Autumn" = "Otoño",
+    "Winter" = "Invierno"
+  )
+)+  annotate(
+  "text",
+  x = 4,
+  y = 515,
+  label = "Media",
+  color = "red",
+  fontface = "bold",
+  size = 4
+)+
+  theme_minimal()+
+theme(
+  plot.title = element_text(hjust = 0.5, face = "bold", size = 8),
+  axis.title.x = element_text(size = 7),
+  axis.title.y = element_text(size = 7),
+  axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+  axis.text.y = element_text(size = 6)
+)
+```
+
+
+### Ventas según nivel de descuento
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=6, fig.height=2.4,out.width="85%"}
+ggplot(df,aes(x=factor(Discount),y=`Units Sold`))+
+  geom_boxplot(fill="lightblue",color="black",linewidth = 0.6,
+  staplewidth = 0.6)+
+  stat_summary(
+    fun=mean,
+    geom="point",
+    shape=18,
+    size=4,
+    color="red"
+  )+
+  labs(
+    title="Unidades Vendidas según el Nivel de Descuento",
+    x="Descuento",
+    y="Unidades Vendidas"
+  )+  annotate(
+  "text",
+  x = 5,
+  y = 515,
+  label = "Media",
+  color = "red",
+  fontface = "bold",
+  size = 4
+)+
+  theme_minimal()+
+theme(
+  plot.title = element_text(hjust = 0.5, face = "bold", size = 8),
+  axis.title.x = element_text(size = 7),
+  axis.title.y = element_text(size = 7),
+  axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+  axis.text.y = element_text(size = 6)
+)
+```
+
+### Ventas según promociones y feriados
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=6, fig.height=2.4,out.width="85%"}
+ggplot(df,aes(x=factor(`Holiday/Promotion`),y=`Units Sold`))+
+  geom_boxplot(fill="lightblue",color="black",linewidth = 0.6,
+  staplewidth = 0.6)+
+  stat_summary(
+    fun=mean,
+    geom="point",
+    shape=18,
+    size=4,
+    color="red"
+  )+
+  labs(
+    title="Unidades vendidas según Promociones o Feriados",
+    x="Feriados/Promociones",
+    y="Unidades Vendidas"
+  )+  annotate(
+  "text",
+  x = 2,
+  y = 515,
+  label = "Media",
+  color = "red",
+  fontface = "bold",
+  size = 4
+)+
+  theme_minimal()+
+theme(
+  plot.title = element_text(hjust = 0.5, face = "bold", size = 8),
+  axis.title.x = element_text(size = 7),
+  axis.title.y = element_text(size = 7),
+  axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+  axis.text.y = element_text(size = 6)
+)
+```
+
+### Resumen descriptivo de las ventas según variables categóricas
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+resumen_grupos <- function(data, variable, nombre_variable){
+
+  data %>%
+    group_by(.data[[variable]]) %>%
+    summarise(
+      n = n(),
+      Media = round(mean(`Units Sold`), 2),
+      Mediana = round(median(`Units Sold`), 2),
+      .groups = "drop"
+    ) %>%
+    rename(Grupo = 1) %>%
+    mutate(
+      Grupo = as.character(Grupo),
+      Variable = nombre_variable
+    ) %>%
+    select(Variable, Grupo, n, Media, Mediana)
+
+}
+
+tabla_resumen <- bind_rows(
+  resumen_grupos(df, "Category", "Categoría de Productos"),
+  resumen_grupos(df, "Region", "Región"),
+  resumen_grupos(df, "Weather Condition", "Condición climática"),
+  resumen_grupos(df, "Seasonality", "Estacionalidad"),
+  resumen_grupos(df, "Discount", "Descuento"),
+  resumen_grupos(df, "Holiday/Promotion", "Feriado/Promoción")
+)
+
+tabla_resumen$Grupo <- recode(
+  tabla_resumen$Grupo,
+  "Electronics" = "Electrónica",
+  "Groceries" = "Alimentos",
+  "Clothing" = "Indumentaria",
+  "Furniture" = "Muebles",
+  "Toys" = "Juguetes",
+  "East" = "Este",
+  "West" = "Oeste",
+  "North" = "Norte",
+  "South" = "Sur",
+  "Sunny" = "Soleado",
+  "Cloudy" = "Nublado",
+  "Rainy" = "Lluvioso",
+  "Snowy" = "Nevado",
+  "Spring" = "Primavera",
+  "Summer" = "Verano",
+  "Autumn" = "Otoño",
+  "Winter" = "Invierno"
+)
+
+knitr::kable(
+  tabla_resumen,
+  caption = "Tamaño muestral y medidas descriptivas de las ventas según grupos categóricos",
+  col.names = c(
+    "Variable",
+    "Grupo",
+    "n",
+    "Media",
+    "Mediana"
+  ),
+  align = c("l", "l", "c", "c", "c"),
+  row.names = FALSE
+)%>%
+  kableExtra::kable_styling(
+    latex_options = c("scale_down", "hold_position"),
+    font_size = 8,
+    position = "center"
+  )
+```
+
+**Conclusiones del Análisis de las ventas según variables categóricas**
+
+A partir de los diagramas de caja realizados para las variables categóricas (*Categoría de producto, Región, Condición climática, Estacionalidad, Feriado/Promoción y Descuento*), se observa que las distribuciones de *Unidades Vendidas* presentan comportamientos muy similares entre las distintas categorías analizadas.
+
+Las medianas se mantienen cercanas a las 100–110 unidades vendidas y las medias (indicadas mediante el rombo rojo) rondan las 135–140 unidades en todos los casos. Asimismo, los rangos intercuartílicos, la dispersión y la presencia de valores atípicos son comparables entre categorías, regiones, condiciones climáticas y estaciones del año.
+
+De manera exploratoria, no se evidencian diferencias marcadas en los niveles de ventas asociadas a ninguna de las variables categóricas analizadas. Esto sugiere que, individualmente, estas variables tendrían una influencia limitada sobre las ventas o que sus efectos podrían manifestarse mediante interacciones con otras variables del sistema.
+
+Por lo tanto, resulta necesario complementar este análisis descriptivo con técnicas inferenciales, como las pruebas de independencia Chi-cuadrado y el coeficiente V de Cramér, para determinar si existen asociaciones estadísticamente significativas entre las variables categóricas y los niveles de ventas.
+
+
+## Identificación de Valores Atípicos (Outliers)
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+vars_num <- c(
+  "Inventory Level",
+  "Units Sold",
+  "Units Ordered",
+  "Demand Forecast",
+  "Price",
+  "Competitor Pricing"
+)
+
+tabla_outliers <- data.frame()
+
+for(v in vars_num){
+
+  Q1 <- quantile(df[[v]], 0.25, na.rm = TRUE)
+  Q3 <- quantile(df[[v]], 0.75, na.rm = TRUE)
+
+  IQR_val <- IQR(df[[v]], na.rm = TRUE)
+
+  lim_inf <- Q1 - 1.5 * IQR_val
+  lim_sup <- Q3 + 1.5 * IQR_val
+
+  n_out <- sum(
+    df[[v]] < lim_inf |
+    df[[v]] > lim_sup,
+    na.rm = TRUE
+  )
+
+  tabla_outliers <- rbind(
+    tabla_outliers,
+    data.frame(
+      Variable = v,
+      Outliers = n_out
+    )
+  )
+
+}
+tabla_outliers$Variable <- c(
+  "Nivel de inventario",
+  "Unidades vendidas",
+  "Unidades pedidas",
+  "Pronóstico de demanda",
+  "Precio",
+  "Precio del competidor"
+)
+
+knitr::kable(
+  tabla_outliers,
+  caption = "Cantidad de valores atípicos por variable",
+  row.names = FALSE,
+  align = c("l","c")
+) %>%
+kableExtra::kable_styling(
+  latex_options = c("hold_position"),
+  font_size = 8
+)
+```
+
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+vars_num <- c(
+  "Inventory Level",
+  "Units Sold",
+  "Units Ordered",
+  "Demand Forecast",
+  "Price",
+  "Competitor Pricing"
+)
+
+mat_outliers <- data.frame(
+  ID = 1:nrow(df)
+)
+
+for(v in vars_num){
+
+  Q1 <- quantile(df[[v]], 0.25, na.rm = TRUE)
+  Q3 <- quantile(df[[v]], 0.75, na.rm = TRUE)
+  IQR_val <- IQR(df[[v]], na.rm = TRUE)
+
+  lim_inf <- Q1 - 1.5 * IQR_val
+  lim_sup <- Q3 + 1.5 * IQR_val
+
+  mat_outliers[[v]] <- df[[v]] < lim_inf | df[[v]] > lim_sup
+}
+
+outliers_por_fila <- rowSums(
+  mat_outliers[, vars_num]
+)
+
+tabla_resumen_outliers <- data.frame(
+  Indicador = c(
+    "Registros con al menos un outlier",
+    "Registros con más de un outlier"
+  ),
+  Cantidad = c(
+    sum(outliers_por_fila >= 1),
+    sum(outliers_por_fila > 1)
+  )
+)
+
+knitr::kable(
+  tabla_resumen_outliers,
+  caption = "Resumen de registros con valores atípicos",
+  row.names = FALSE,
+  align = c("l","c")
+) %>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+
+```
+
+Los resultados muestran que los valores atípicos se concentran principalmente en las variables *Unidades vendidas* y *Pronóstico de demanda*, con 715 y 732 observaciones atípicas respectivamente. En contraste, no se detectaron valores atípicos en las variables *Nivel de inventario*, *Unidades pedidas*, *Precio* y *Precio del competidor* según el criterio del rango intercuartílico (IQR). Asimismo, se identificaron 806 registros con al menos un valor atípico, de los cuales 641 presentan valores extremos en más de una variable simultáneamente. Dado que estos registros representan una proporción reducida del total de observaciones y pueden reflejar situaciones reales del negocio, fueron conservados para los análisis posteriores.
+
+## Creación de la variable ordinal **Nivel de Unidades Vendidas**
+
+Para facilitar el análisis de asociación entre las variables categóricas y el nivel de ventas, la variable cuantitativa *Unidades Vendidas* se transformó en una variable ordinal denominada *Nivel de Unidades Vendidas*, clasificando las observaciones en tres grupos: bajo, medio y alto. Esta transformación permite aplicar técnicas estadísticas para variables categóricas, como la prueba de independencia Chi-cuadrado y el coeficiente V de Cramér, con el objetivo de evaluar si existen asociaciones significativas entre las características del sistema y los distintos niveles de ventas.
+
+\newpage
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+df$Nivel_Unidades_Vendidas <- cut(
+  df$`Units Sold`,
+  breaks = quantile(
+    df$`Units Sold`,
+    probs = c(0, 1/3, 2/3, 1),
+    na.rm = TRUE
+  ),
+  include.lowest = TRUE,
+  labels = c("Bajo", "Medio", "Alto")
+)
+tabla_nivel_ventas <- data.frame(
+  Nivel = names(table(df$Nivel_Unidades_Vendidas)),
+  Frecuencia = as.numeric(table(df$Nivel_Unidades_Vendidas))
+)
+
+knitr::kable(
+  tabla_nivel_ventas,
+  caption = "Distribución del nivel de unidades vendidas",
+  col.names = c("Nivel de unidades vendidas", "Frecuencia"),
+  row.names = FALSE,
+  align = c("l", "c")
+) %>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+```
+
+
+
+## Distribución del nivel de ventas según variables numéricas
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=7, fig.height=5}
+
+continuous_vars <- c(
+  "Inventory Level",
+  "Units Ordered",
+  "Demand Forecast",
+  "Price",
+  "Competitor Pricing"
+)
+
+nombres_es <- c(
+  "Nivel de inventario",
+  "Unidades pedidas",
+  "Pronóstico de demanda",
+  "Precio",
+  "Precio del competidor"
+)
+
+titulos_es <- c(
+  "Nivel de ventas según nivel de inventario",
+  "Nivel de ventas según unidades pedidas",
+  "Nivel de ventas según pronóstico de demanda",
+  "Nivel de ventas según precio",
+  "Nivel de ventas según precio del competidor"
+)
+
+plots <- list()
+
+for(i in seq_along(continuous_vars)){
+  
+  var <- continuous_vars[i]
+  
+  plots[[var]] <- ggplot(
+    df,
+    aes(
+      x = .data[[var]],
+      fill = Nivel_Unidades_Vendidas,
+      color = Nivel_Unidades_Vendidas
+    )
+  ) +
+    geom_density(
+      alpha = 0.25,
+      linewidth = 0.9
+    ) +
+    labs(
+      title = titulos_es[i],
+      x = nombres_es[i],
+      y = "Densidad",
+      fill = "Nivel de unidades vendidas",
+      color = "Nivel de unidades vendidas"
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold",
+        size = 7
+      ),
+      axis.title.x = element_text(
+        face = "bold",
+        size = 5
+      ),
+      axis.title.y = element_text(
+        face = "bold",
+        size = 5
+      ),
+      axis.text = element_text(
+        size = 7
+      ),
+      legend.title = element_text(
+        face = "bold",
+        size = 5
+      ),
+      legend.text = element_text(
+        size = 5
+      )
+    )
+}
+
+wrap_plots(
+  plots,
+  ncol = 2,
+  guides = "collect"
+) &
+theme(
+  legend.position = "bottom"
+)
+```
+El *Nivel de Inventario* y el *Pronóstico de Demanda* son las variables que mejor diferencian los niveles de ventas, evidenciando una asociación positiva con las unidades vendidas. Aunque las curvas de densidad disminuyen en ciertos rangos, esto refleja una menor concentración de observaciones y no una relación negativa. Por otro lado, las variables *Unidades Pedidas*, *Precio* y *Precio del Competidor* presentan distribuciones similares entre los distintos niveles de ventas, sugiriendo una menor influencia individual sobre las ventas.
+
+\newpage
+
+## Asociación entre variables categóricas y el nivel de ventas: Cramér's V
+
+```{r, echo=FALSE}
+
+cramers_v <- function(x,y){
+  tabla <- table(x,y)
+  chi2 <- suppressWarnings(chisq.test(tabla)$statistic)
+  n <- sum(tabla)
+  k <- min(dim(tabla))-1
+  sqrt(chi2/(n*k))
+}
+
+cramer_vars <- c(
+  "Category",
+  "Region",
+  "Weather Condition",
+  "Seasonality",
+  "Holiday/Promotion",
+  "Discount"
+)
+
+cramer_vars_es <- c(
+  "Categoría de Productos",
+  "Región",
+  "Condición climática",
+  "Estacionalidad",
+  "Feriado/Promoción",
+  "Descuento"
+)
+
+cramer_resultados <- data.frame(
+  Variable = character(),
+  Cramers_V = numeric()
+)
+
+for(i in seq_along(cramer_vars)){
+
+  var <- cramer_vars[i]
+
+  coef <- cramers_v(
+    df[[var]],
+    df$Nivel_Unidades_Vendidas
+  )
+
+  cramer_resultados <- rbind(
+    cramer_resultados,
+    data.frame(
+      Variable = cramer_vars_es[i],
+      Cramers_V = round(coef,4)
+    )
+  )
+}
+
+cramer_resultados <- cramer_resultados[
+  order(-cramer_resultados$Cramers_V),
+]
+
+knitr::kable(
+  cramer_resultados,
+  caption = "Coeficiente de asociación V de Cramér",
+  col.names = c(
+    "Variable",
+    "V de Cramér"
+  ),
+  align = c("l","c"),
+  row.names = FALSE
+)%>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+```
+
+Los resultados del **coeficiente V de Cramér** muestran valores muy bajos para todas las variables categóricas analizadas, indicando una asociación débil entre estas variables y el nivel de unidades vendidas. Si bien la variable *Categoría de Productos* presenta el valor más elevado, la magnitud de la asociación continúa siendo reducida. A partir de estos resultados descriptivos, resulta necesario complementar el análisis mediante la prueba de independencia Chi-cuadrado para determinar si las asociaciones observadas son estadísticamente significativas.
+
+
+## Prueba Chi-cuadrado de independencia
+
+```{r, echo=FALSE}
+
+alpha <- 0.05
+
+cramer_vars <- c(
+  "Category",
+  "Region",
+  "Weather Condition",
+  "Seasonality",
+  "Holiday/Promotion",
+  "Discount"
+)
+
+cramer_vars_es <- c(
+  "Categoría de Productos",
+  "Región",
+  "Condición climática",
+  "Estacionalidad",
+  "Feriado/Promoción",
+  "Descuento"
+)
+
+chi_resultados <- data.frame(
+  Variable = character(),
+  X2 = numeric(),
+  GL = numeric(),
+  P_Value = numeric(),
+  Decision = character()
+)
+
+for(i in seq_along(cramer_vars)){
+
+  var <- cramer_vars[i]
+
+  tabla <- table(
+    df[[var]],
+    df$Nivel_Unidades_Vendidas
+  )
+
+  test <- chisq.test(tabla)
+
+  decision <- ifelse(
+    test$p.value < alpha,
+    "Rechazar H0",
+    "No rechazar H0"
+  )
+
+  chi_resultados <- rbind(
+    chi_resultados,
+    data.frame(
+      Variable = cramer_vars_es[i],
+      X2 = round(as.numeric(test$statistic), 2),
+      GL = as.numeric(test$parameter),
+      P_Value = round(test$p.value, 5),
+      Decision = decision
+    )
+  )
+}
+
+knitr::kable(
+  chi_resultados,
+  caption = "Resultados de la prueba Chi-cuadrado",
+  col.names = c(
+    "Variable",
+    "X²",
+    "GL",
+    "p-value",
+    "Decisión"
+  ),
+  align = c("l","c","c","c","c"),
+  row.names = FALSE
+)%>%
+  kableExtra::kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 8
+  )
+```
+Los resultados de la prueba **Chi-cuadrado** indican que únicamente la variable *Categoría de Productos* presenta una asociación estadísticamente significativa con el nivel de unidades vendidas (p-value < 0,05), por lo que se rechaza la hipótesis nula de independencia. En contraste, para las variables *Región*, *Condición climática*, *Estacionalidad*, *Feriado/Promoción* y *Descuento* no se encontró evidencia suficiente para rechazar la hipótesis de independencia. En consecuencia, dentro del conjunto de variables categóricas analizadas, solo la categoría del producto muestra una relación significativa con los niveles de ventas, aunque la intensidad de dicha asociación es débil según el coeficiente V de Cramér.
+
+## Matriz de correlación de Pearson
+
+Con el objetivo de analizar la relación lineal entre las variables cuantitativas del sistema, se calculó la matriz de correlación de Pearson. Esta medida permite evaluar la intensidad y dirección de la asociación lineal entre pares de variables, tomando valores entre -1 y 1.
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=6, fig.height=3.5}
+
+df_num <- df[, numeric_vars]
+
+colnames(df_num) <- c(
+  "Nivel de Inventario",
+  "Unidades vendidas",
+  "Unidades pedidas",
+  "Pronóstico de demanda",
+  "Precio",
+  "Precio competidor"
+)
+
+cor_matrix <- cor(
+  df_num,
+  use = "complete.obs",
+  method = "pearson"
+)
+
+corrplot(
+  cor_matrix,
+  method = "color",
+  type = "upper",
+  addCoef.col = "black",
+  tl.col = "black",
+  tl.srt = 45,
+  tl.cex = 0.55,
+  number.cex = 0.55
+)
+```
+
+La matriz de correlación de Pearson muestra que el *Pronóstico de Demanda* es la variable más fuertemente asociada con las *Unidades Vendida*s, mientras que el *Nivel de Inventario* presenta una asociación positiva moderada. Por otro lado, las variables *Precio*, *Precio del Competidor* y *Unidades Pedidas* muestran relaciones débiles con las ventas. Además, la elevada correlación entre *Precio* y *Precio del Competidor* sugiere una posible situación de multicolinealidad que deberá considerarse en análisis posteriores.
+
+## Diagramas de dispersión y Regresión Lineal
+
+Con el objetivo de complementar el análisis de correlación de Pearson, se construyeron diagramas de dispersión acompañados por sus respectivas rectas de regresión lineal. Estos gráficos permiten visualizar la forma, dirección e intensidad de la relación entre las variables analizadas. En particular, se estudió la asociación entre las *Unidades Vendidas* y el *Pronóstico de Demanda*, las *Unidades Vendidas* y el *Nivel de Inventario*, así como entre el *Precio del Producto* y el *Precio del Competidor*. Asimismo, se calcularon las ecuaciones de regresión y los coeficientes de correlación correspondientes para cuantificar dichas relaciones.
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, fig.width=5.5, fig.height=2.4, out.width="90%"}
+
+tema_scatter <- theme_minimal() +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 6
+    ),
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6),
+    axis.text.x = element_text(size = 5),
+    axis.text.y = element_text(size = 5)
+  )
+
+p1 <- ggplot(
+  df,
+  aes(x = `Demand Forecast`, y = `Units Sold`)
+) +
+  geom_point(
+    alpha = 0.04,
+    size = 0.10,
+    color = "steelblue"
+  ) +
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    color = "red",
+    linewidth = 0.6
+  ) +
+  labs(
+    title = "Unidades Vendidas vs Pronóstico de Demanda",
+    x = "Pronóstico de demanda",
+    y = "Unidades vendidas"
+  ) +
+  tema_scatter
+
+p2 <- ggplot(
+  df,
+  aes(x = `Inventory Level`, y = `Units Sold`)
+) +
+  geom_point(
+    alpha = 0.05,
+    size = 0.15,
+    color = "steelblue"
+  ) +
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    color = "red",
+    linewidth = 0.6
+  ) +
+  labs(
+    title = "Unidades Vendidas vs Nivel de Inventario",
+    x = "Nivel de inventario",
+    y = "Unidades vendidas"
+  ) +
+  tema_scatter
+
+p3 <- ggplot(
+  df,
+  aes(x = `Competitor Pricing`, y = Price)
+) +
+  geom_point(
+    alpha = 0.05,
+    size = 0.15,
+    color = "steelblue"
+  ) +
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    color = "red",
+    linewidth = 0.6
+  ) +
+  labs(
+    title = "Precio vs Precio del Competidor",
+    x = "Precio del competidor",
+    y = "Precio"
+  ) +
+  tema_scatter
+
+(p1 | p2) / p3 +
+  plot_layout(heights = c(1, 1))
+```
+
+## Ecuaciones de Regresión Lineal
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE}
+
+modelo1 <- lm(`Units Sold` ~ `Demand Forecast`, data = df)
+modelo2 <- lm(`Units Sold` ~ `Inventory Level`, data = df)
+modelo3 <- lm(Price ~ `Competitor Pricing`, data = df)
+
+tabla_regresion <- data.frame(
+
+  Relacion = c(
+    "Unidades vendidas vs Pronóstico de demanda",
+    "Unidades vendidas vs Nivel de inventario",
+    "Precio vs Precio del competidor"
+  ),
+
+  Ecuacion = c(
+
+    paste0(
+      "y = ",
+      round(coef(modelo1)[1],2),
+      " + ",
+      round(coef(modelo1)[2],2),
+      "x"
+    ),
+
+    paste0(
+      "y = ",
+      round(coef(modelo2)[1],2),
+      " + ",
+      round(coef(modelo2)[2],2),
+      "x"
+    ),
+
+    paste0(
+      "y = ",
+      round(coef(modelo3)[1],2),
+      " + ",
+      round(coef(modelo3)[2],2),
+      "x"
+    )
+
+  ),
+
+  r = c(
+
+    round(
+      cor(df$`Units Sold`,
+          df$`Demand Forecast`),
+      3
+    ),
+
+    round(
+      cor(df$`Units Sold`,
+          df$`Inventory Level`),
+      3
+    ),
+
+    round(
+      cor(df$Price,
+          df$`Competitor Pricing`),
+      3
+    )
+
+  ),
+
+  R2 = c(
+
+    round(summary(modelo1)$r.squared,3),
+
+    round(summary(modelo2)$r.squared,3),
+
+    round(summary(modelo3)$r.squared,3)
+
+  )
+
+)
+
+knitr::kable(
+  tabla_regresion,
+  caption = "Ecuaciones de regresión y coeficientes de correlación",
+  col.names = c(
+    "Relación",
+    "Ecuación de regresión",
+    "r",
+    "R²"
+  ),
+  row.names = FALSE,
+  align = c("l","l","c","c")
+) %>%
+kableExtra::kable_styling(
+  latex_options = c("scale_down","hold_position"),
+  font_size = 8
+)
+```
+Los resultados muestran que el *Pronóstico de Demanda* presenta la relación lineal más fuerte con las *Unidades Vendidas*, mientras que el *Nivel de Inventario* exhibe una asociación positiva de magnitud moderada. Por otro lado, el *Precio del Producto* y el *Precio del Competidor* presentan una correlación extremadamente elevada, lo que sugiere la existencia de una posible situación de multicolinealidad entre ambas variables. Estos resultados son consistentes con los obtenidos previamente mediante la matriz de correlación de Pearson.
+
+## Aportes de Minería de Datos
+
+Como aporte complementario al análisis exploratorio, se identificaron las variables con mayor potencial predictivo respecto de las *Unidades Vendidas*. Los resultados obtenidos mediante los análisis de correlación y regresión indican que el *Pronóstico de Demanda* y el *Nivel de Inventario* son las variables más relevantes para explicar el comportamiento de las ventas. Este hallazgo resulta de interés para futuros desarrollos de modelos predictivos orientados a la planificación de inventarios y la estimación de la demanda.
+
+# **Conclusiones del Análisis**
+
+El análisis exploratorio permitió caracterizar la estructura y calidad del conjunto de datos, verificando la ausencia de valores faltantes y registros duplicados. Los resultados indican que las variables categóricas presentan una capacidad limitada para explicar los niveles de ventas, siendo únicamente la *Categoría del Producto* estadísticamente significativa. En contraste, el *Pronóstico de Demanda* y el *Nivel de Inventario* aparecen como las variables más estrechamente relacionadas con las ventas.
+
+Asimismo, se identificaron valores atípicos principalmente en las variables *Unidades vendidas* y *Pronóstico de demanda*. Sin embargo, estos registros representan una proporción reducida del total de observaciones y fueron conservados por considerarse potencialmente representativos de situaciones reales del negocio.
+
+Desde una perspectiva de minería de datos, los resultados permitieron identificar al *Pronóstico de Demanda* y al *Nivel de Inventario* como las variables con mayor potencial predictivo para futuros modelos orientados a la estimación de ventas y la planificación de inventarios. En conjunto, los hallazgos sugieren que el sistema de pronóstico refleja adecuadamente el comportamiento observado de las unidades vendidas y constituye una herramienta potencialmente útil para la gestión comercial y la anticipación de la demanda futura.
+
+
+
